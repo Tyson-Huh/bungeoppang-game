@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>붕어빵 아줌마 - 12구 철판 타이쿤</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ==================== TITLE SCREEN ==================== -->
+    <section id="title-screen" class="screen active">
+      <img class="title-bg" src="assets/title_bg.jpg" alt="붕어빵 아줌마 타이틀 배경" />
+      <div class="title-overlay">
+        <div class="title-badge">따끈따끈 겨울 간식 게임</div>
+        <h1 class="game-logo">붕어빵 아줌마</h1>
+        <p class="game-subtitle">12구 원형 철판을 돌려가며<br />바삭한 붕어빵을 구워보세요!</p>
+        <div class="title-buttons">
+          <button id="btn-start" class="flash-btn primary">게임시작</button>
+          <button id="btn-howto" class="flash-btn secondary">게임방법</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== HOW TO PLAY MODAL ==================== -->
+    <div id="howto-modal" class="modal hidden">
+      <div class="modal-card">
+        <button id="btn-close-howto" class="modal-close" aria-label="닫기">✕</button>
+        <h2>붕어빵 굽는 법</h2>
+        <ol class="howto-list">
+          <li><strong>철판 돌리기:</strong> 좌/우 화살표 버튼(또는 키보드 ← / →)으로 12구 원형 철판을 돌려 아래쪽 <strong>작업 구역(주황색 표시)</strong>에 붕어빵 구를 가져오세요.</li>
+          <li><strong>열기 → 속채움 → 닫기:</strong> 작업 구역의 닫힌 구를 눌러 열고, 오른쪽 <strong>속채움 버튼(Space)</strong>으로 반죽+팥을 동시에 넣은 뒤 다시 눌러 닫으세요.</li>
+          <li><strong>앞뒤 뒤집기:</strong> 반죽이 익는 게이지가 다 차면 제한 시간 안에 작업 구역으로 돌려 <strong>클릭해서 뒤집기!</strong> (늦으면 타버려요!)</li>
+          <li><strong>완성 & 식기 주의:</strong> 뒷면까지 다 익으면 클릭해서 열고, 다시 클릭하면 왼쪽 <strong>완성 받침</strong>으로 옮겨집니다. <strong>20초가 지나면 식어서</strong> 손님이 울상을 지어요!</li>
+          <li><strong>반죽/팥 엇박자 리필:</strong> 반죽(7회)과 팥(5회)은 용량이 다릅니다. 통을 눌러 <strong>리필(10초)</strong>하는 동안에는 반죽과 팥을 모두 쓸 수 없으니 타이밍을 잘 맞추세요!</li>
+        </ol>
+        <button id="btn-howto-start" class="flash-btn primary small">바로 시작하기</button>
+      </div>
+    </div>
+
+    <!-- ==================== GAME SCREEN ==================== -->
+    <section id="game-screen" class="screen">
+      <!-- Awning -->
+      <div class="awning">
+        <div class="awning-stripes"></div>
+      </div>
+
+      <!-- Top HUD -->
+      <header class="hud-bar">
+        <div class="hud-panel timer-panel">
+          <span class="hud-icon">⏰</span>
+          <div class="timer-track">
+            <div id="timer-fill" class="timer-fill"></div>
+          </div>
+          <span id="timer-text" class="hud-value">120s</span>
+        </div>
+
+        <div class="shop-sign">
+          <span class="sign-title">붕어빵 아줌마</span>
+        </div>
+
+        <div class="hud-panel score-panel">
+          <span class="hud-icon">💰</span>
+          <div class="score-info">
+            <span class="score-label">수입금</span>
+            <span id="revenue-text" class="hud-value">0원</span>
+          </div>
+          <div class="face-counters">
+            <span class="face-chip happy" title="따뜻하게 판매">
+              <span class="sprite-icon icon-happy-sm"></span>
+              <b id="happy-count">0</b>
+            </span>
+            <span class="face-chip sad" title="식어서 울상 손님">
+              <span class="sprite-icon icon-sad-sm"></span>
+              <b id="sad-count">0</b>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Upper Stall Backdrop: Ajumma & Customer -->
+      <div class="stall-backdrop">
+        <div class="street-snow"></div>
+
+        <!-- Customer Queue Card -->
+        <div id="customer-card" class="customer-card">
+          <div class="customer-avatar sprite-icon icon-happy-lg" id="customer-avatar"></div>
+          <div class="customer-bubble">
+            <span id="customer-msg">따뜻한 붕어빵 주세요!</span>
+            <span id="customer-demand" class="demand-badge">대기중</span>
+          </div>
+        </div>
+
+        <!-- Ajumma Character -->
+        <div class="ajumma-wrap">
+          <img src="assets/ajumma.jpg" alt="붕어빵 아줌마" class="ajumma-img" />
+        </div>
+
+        <!-- Status Toast / Action Guide -->
+        <div id="status-toast" class="status-toast">
+          아래 주황색 작업 구역의 철판 구를 눌러 열어보세요!
+        </div>
+      </div>
+
+      <!-- Main Stainless Counter -->
+      <main class="counter-stage">
+        <!-- LEFT: Warming / Waiting Rack -->
+        <aside class="station rack-station">
+          <div class="station-header">
+            <span>완성 받침</span>
+            <small>20초 내 판매!</small>
+          </div>
+          <div id="rack-grid" class="rack-grid">
+            <!-- JS populates finished bungeoppang slots -->
+          </div>
+          <div class="rack-footer">
+            <span id="rack-count">0 / 12</span>
+            <button id="btn-sell-best" class="mini-btn">따뜻한 것 팔기</button>
+          </div>
+        </aside>
+
+        <!-- CENTER: 12-Slot Circular Rotating Grill -->
+        <section class="station grill-station">
+          <div class="grill-stage-wrap">
+            <div class="gas-glow"></div>
+
+            <!-- Rotating Wheel Container -->
+            <div id="grill-wheel" class="grill-wheel">
+              <img src="assets/grill_wheel.jpg" alt="12구 원형 붕어빵 철판" class="grill-bg-img" draggable="false" />
+              <div id="mold-layer" class="mold-layer">
+                <!-- JS creates 12 interactive mold slots around the circle -->
+              </div>
+            </div>
+
+            <!-- Fixed Work Zone Overlay (bottom 3 slots are reachable) -->
+            <div class="workzone-arc" aria-hidden="true">
+              <span class="workzone-label">작업 구역 (클릭 가능)</span>
+            </div>
+          </div>
+
+          <!-- Rotation Controls -->
+          <div class="rotate-controls">
+            <button id="btn-rot-ccw" class="arrow-btn" title="반시계 방향 (←)">
+              <span class="arrow-icon">↺</span>
+              <span>왼쪽 돌리기</span>
+            </button>
+            <div class="wheel-angle-badge">
+              <span id="rot-label">12시 기준</span>
+            </div>
+            <button id="btn-rot-cw" class="arrow-btn" title="시계 방향 (→)">
+              <span>오른쪽 돌리기</span>
+              <span class="arrow-icon">↻</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- RIGHT: Batter Tub, Red Bean Tub, Refill & Fill Button -->
+        <aside class="station ingredient-station">
+          <div class="station-header">
+            <span>속재료 (엇박자)</span>
+            <small id="refill-lock-badge" class="hidden">리필중...</small>
+          </div>
+
+          <div class="tubs-row">
+            <!-- Batter Tub -->
+            <button id="btn-batter-tub" class="tub-card" type="button">
+              <div class="tub-sprite sprite-icon icon-batter"></div>
+              <div class="tub-name">반죽통</div>
+              <div class="tub-meter">
+                <div id="batter-bar" class="tub-meter-fill batter"></div>
+              </div>
+              <div id="batter-count" class="tub-count">7 / 7</div>
+              <div class="tub-action">눌러서 리필 (10초)</div>
+              <div id="batter-overlay" class="refill-overlay hidden">10s</div>
+            </button>
+
+            <!-- Red Bean Tub -->
+            <button id="btn-redbean-tub" class="tub-card" type="button">
+              <div class="tub-sprite sprite-icon icon-redbean"></div>
+              <div class="tub-name">팥통</div>
+              <div class="tub-meter">
+                <div id="redbean-bar" class="tub-meter-fill redbean"></div>
+              </div>
+              <div id="redbean-count" class="tub-count">5 / 5</div>
+              <div class="tub-action">눌러서 리필 (10초)</div>
+              <div id="redbean-overlay" class="refill-overlay hidden">10s</div>
+            </button>
+          </div>
+
+          <!-- Big Fill Button -->
+          <button id="btn-fill" class="big-fill-btn" type="button">
+            <span class="fill-title">속채움</span>
+            <span class="fill-sub">반죽 + 팥 동시 투입 (Space)</span>
+          </button>
+
+          <div class="control-tips">
+            <span>← / → 회전</span>
+            <span>Space 속채움</span>
+          </div>
+        </aside>
+      </main>
+    </section>
+
+    <!-- ==================== RESULT MODAL ==================== -->
+    <div id="result-modal" class="modal hidden">
+      <div class="modal-card result-card">
+        <h2>영업 종료!</h2>
+        <p class="result-subtitle">오늘 붕어빵 장사 결과입니다</p>
+        <div class="result-stats">
+          <div class="stat-row highlight">
+            <span>총 수입금</span>
+            <b id="res-revenue">0원</b>
+          </div>
+          <div class="stat-row">
+            <span>따뜻하게 판매 (웃음)</span>
+            <b id="res-happy">0마리</b>
+          </div>
+          <div class="stat-row">
+            <span>식어서 판매 (울상)</span>
+            <b id="res-sad">0마리</b>
+          </div>
+          <div class="stat-row">
+            <span>태워버린 붕어빵</span>
+            <b id="res-burnt">0마리</b>
+          </div>
+        </div>
+        <div class="result-actions">
+          <button id="btn-retry" class="flash-btn primary small">다시 장사하기</button>
+          <button id="btn-to-title" class="flash-btn secondary small">타이틀로</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
