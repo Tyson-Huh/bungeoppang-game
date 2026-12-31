@@ -1,103 +1,119 @@
-// =========================================================
-// 붕어빵 아줌마 - 12구 원형 철판 타이쿤 (Prototype Draft)
-// =========================================================
+// =============================================================
+// 붕어빵 장사 v2 — 아줌마 POV / 반-3D 12구 철판 / 뒤집기 제거 / 3종 반죽
+// =============================================================
+
+const FLAVORS = {
+  redbean: { key: "redbean", label: "팥반죽", short: "팥", emoji: "🫘", max: 8 },
+  pizza:   { key: "pizza",   label: "피자반죽", short: "피자", emoji: "🍕", max: 8 },
+  custard: { key: "custard", label: "슈크림", short: "슈", emoji: "🍮", max: 8 },
+};
+const FLAVOR_KEYS = Object.keys(FLAVORS);
 
 const CONFIG = {
   SHIFT_SECONDS: 120,
   SLOTS: 12,
-  COOK_SIDE1_SEC: 6.5,     // 앞면 익는 시간
-  COOK_SIDE2_SEC: 6.5,     // 뒷면 익는 시간
-  GRACE_BURN_SEC: 9.0,     // 다 익고 방치 시 타는 시간
-  COOL_SEC: 20.0,          // 완성 받침에서 식는 시간 (20초)
-  BATTER_MAX: 7,           // 반죽 최대 횟수 (엇박자)
-  REDBEAN_MAX: 5,          // 팥 최대 횟수 (엇박자)
-  REFILL_LOCK_SEC: 10.0,   // 리필 중 반죽/팥 사용 불가 시간 (10초)
+  COOK_SEC: 6.0,         // 뒤집기 제거 -> 단일 조리 게이지
+  BURN_GRACE_SEC: 9.0,   // 완성 후 방치 시 타는 시간
+  COOL_SEC: 20.0,        // 완성 받침에서 식는 시간
+  REFILL_SEC: 10.0,      // 반죽 리필 시간
   PRICE_HOT: 1000,
   PRICE_COLD: 500,
+  TIP_BONUS: 500,        // 주문 완납 보너스
   RACK_MAX: 12,
-  WHEEL_RADIUS: 132,
-  // 하단 3개 슬롯 (5, 6, 7시 방향)이 작업 구역
-  WORK_POSITIONS: [5, 6, 7],
+  MAX_CUSTOMERS: 4,
+  SPAWN_INTERVAL: 6.5,
+  PATIENCE_BASE: 36,     // 손님 기본 대기 시간(초)
+  WORK_POSITIONS: [5, 6, 7], // 하단 주황색 작업 구역 (3슬롯)
 };
 
 // -------------------- Sound FX (Web Audio API) --------------------
 let audioCtx = null;
-function playTone(freq, duration = 0.08, type = "triangle", gainVal = 0.08, slideTo = null) {
+function playTone(freq, dur = 0.08, type = "triangle", vol = 0.07, slide = null) {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-    if (slideTo !== null) {
-      osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + duration);
-    }
-    gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    if (slide !== null) osc.frequency.exponentialRampToValueAtTime(slide, audioCtx.currentTime + dur);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
     osc.start();
-    osc.stop(audioCtx.currentTime + duration);
-  } catch {
-    // Audio blocked or unsupported
-  }
+    osc.stop(audioCtx.currentTime + dur);
+  } catch { /* ignore */ }
 }
-
 const sfx = {
-  rotate: () => playTone(320, 0.06, "square", 0.04, 240),
-  open: () => playTone(520, 0.08, "triangle", 0.07, 680),
-  close: () => playTone(360, 0.07, "triangle", 0.07, 220),
-  fill: () => playTone(260, 0.16, "sine", 0.09, 440),
-  flip: () => playTone(440, 0.1, "triangle", 0.08, 660),
-  ding: () => {
-    playTone(880, 0.12, "sine", 0.07);
-    setTimeout(() => playTone(1174, 0.18, "sine", 0.06), 70);
-  },
-  hotSale: () => {
-    playTone(659, 0.1, "triangle", 0.09);
-    setTimeout(() => playTone(988, 0.18, "triangle", 0.09), 80);
-  },
-  coldSale: () => playTone(330, 0.28, "sawtooth", 0.05, 190),
+  rotate: () => playTone(310, 0.055, "square", 0.04, 240),
+  open: () => playTone(520, 0.07, "triangle", 0.07, 680),
+  close: () => playTone(360, 0.07, "triangle", 0.07, 230),
+  fill: () => playTone(280, 0.14, "sine", 0.08, 460),
+  ding: () => { playTone(880, 0.11, "sine", 0.07); setTimeout(() => playTone(1174, 0.16, "sine", 0.06), 70); },
+  serveHot: () => { playTone(660, 0.09, "triangle", 0.08); setTimeout(() => playTone(988, 0.14, "triangle", 0.08), 70); },
+  serveCold: () => playTone(300, 0.24, "sawtooth", 0.05, 180),
   burn: () => playTone(150, 0.22, "sawtooth", 0.06, 95),
-  refillStart: () => playTone(400, 0.12, "square", 0.05, 300),
-  refillDone: () => {
-    playTone(587, 0.1, "sine", 0.08);
-    setTimeout(() => playTone(880, 0.16, "sine", 0.08), 90);
-  },
-  error: () => playTone(180, 0.11, "square", 0.05),
+  leave: () => playTone(240, 0.28, "sawtooth", 0.05, 140),
+  refill: () => playTone(420, 0.11, "square", 0.05, 320),
+  refillDone: () => { playTone(587, 0.09, "sine", 0.07); setTimeout(() => playTone(880, 0.14, "sine", 0.07), 80); },
+  error: () => playTone(180, 0.1, "square", 0.045),
 };
 
-// -------------------- Game State --------------------
+// -------------------- State --------------------
 const state = {
   running: false,
   timeLeft: CONFIG.SHIFT_SECONDS,
-  rotationStep: 0, // integer step; angle = rotationStep * 30 deg
+  rotationStep: 0,
   revenue: 0,
   happyCount: 0,
   sadCount: 0,
   burntCount: 0,
-  batter: CONFIG.BATTER_MAX,
-  redbean: CONFIG.REDBEAN_MAX,
-  refillTarget: null, // 'batter' | 'redbean' | null
-  refillLeft: 0,
+  selectedFlavor: "redbean",
+  tubs: {
+    redbean: { count: 8, refillLeft: 0 },
+    pizza:   { count: 8, refillLeft: 0 },
+    custard: { count: 8, refillLeft: 0 },
+  },
   molds: [],
   rack: [],
+  customers: [],
+  spawnTimer: 1.5,
+  nextCustId: 1,
   lastTick: 0,
   rafId: null,
-  customerReactTimer: 0,
 };
+
+const CUSTOMER_FACES = ["🧒", "👧", "🧑", "👩", "🧔", "👴", "👵", "👦"];
 
 function createEmptyMolds() {
   return Array.from({ length: CONFIG.SLOTS }, (_, i) => ({
     index: i,
-    status: "closed_empty", // closed_empty | open_empty | open_filled | cooking_side1 | ready_flip | cooking_side2 | ready_open | open_done | burnt
+    status: "closed_empty", // closed_empty | open_empty | open_filled | cooking | ready_open | open_done | burnt
+    flavor: null,
     progress: 0,
     grace: 0,
     dinged: false,
   }));
 }
 
-// -------------------- DOM References --------------------
+function createRandomCustomer() {
+  const totalQty = 1 + Math.floor(Math.random() * 4); // 1~4개 랜덤
+  const items = [];
+  for (let i = 0; i < totalQty; i++) {
+    const fl = FLAVOR_KEYS[Math.floor(Math.random() * FLAVOR_KEYS.length)];
+    items.push({ flavor: fl, done: false });
+  }
+  const patienceMax = CONFIG.PATIENCE_BASE + totalQty * 8;
+  return {
+    id: state.nextCustId++,
+    face: CUSTOMER_FACES[Math.floor(Math.random() * CUSTOMER_FACES.length)],
+    items,
+    patience: patienceMax,
+    patienceMax,
+  };
+}
+
+// -------------------- DOM --------------------
 const el = {
   titleScreen: document.getElementById("title-screen"),
   gameScreen: document.getElementById("game-screen"),
@@ -110,17 +126,14 @@ const el = {
   btnRetry: document.getElementById("btn-retry"),
   btnToTitle: document.getElementById("btn-to-title"),
 
+  revenueText: document.getElementById("revenue-text"),
+  activeOrderBadges: document.getElementById("active-order-badges"),
   timerFill: document.getElementById("timer-fill"),
   timerText: document.getElementById("timer-text"),
-  revenueText: document.getElementById("revenue-text"),
   happyCount: document.getElementById("happy-count"),
   sadCount: document.getElementById("sad-count"),
+  customerQueue: document.getElementById("customer-queue"),
   statusToast: document.getElementById("status-toast"),
-
-  customerCard: document.getElementById("customer-card"),
-  customerAvatar: document.getElementById("customer-avatar"),
-  customerMsg: document.getElementById("customer-msg"),
-  customerDemand: document.getElementById("customer-demand"),
 
   grillWheel: document.getElementById("grill-wheel"),
   moldLayer: document.getElementById("mold-layer"),
@@ -130,18 +143,10 @@ const el = {
 
   rackGrid: document.getElementById("rack-grid"),
   rackCount: document.getElementById("rack-count"),
-  btnSellBest: document.getElementById("btn-sell-best"),
+  btnSell: document.getElementById("btn-sell"),
 
-  btnBatterTub: document.getElementById("btn-batter-tub"),
-  btnRedbeanTub: document.getElementById("btn-redbean-tub"),
-  batterBar: document.getElementById("batter-bar"),
-  redbeanBar: document.getElementById("redbean-bar"),
-  batterCount: document.getElementById("batter-count"),
-  redbeanCount: document.getElementById("redbean-count"),
-  batterOverlay: document.getElementById("batter-overlay"),
-  redbeanOverlay: document.getElementById("redbean-overlay"),
-  refillLockBadge: document.getElementById("refill-lock-badge"),
   btnFill: document.getElementById("btn-fill"),
+  fillFlavorLabel: document.getElementById("fill-flavor-label"),
 
   resRevenue: document.getElementById("res-revenue"),
   resHappy: document.getElementById("res-happy"),
@@ -150,34 +155,27 @@ const el = {
 };
 
 // -------------------- Helpers --------------------
-function setToast(msg) {
-  el.statusToast.textContent = msg;
-}
+function setToast(msg) { el.statusToast.textContent = msg; }
 
-function getVisualPosition(moldIndex) {
-  // Mold index 0 starts at 12 o'clock (0). Rotating clockwise by +1 moves index 0 to position 1.
+function getVisualPos(moldIndex) {
   return ((moldIndex + state.rotationStep) % CONFIG.SLOTS + CONFIG.SLOTS) % CONFIG.SLOTS;
 }
-
 function isInWorkZone(moldIndex) {
-  return CONFIG.WORK_POSITIONS.includes(getVisualPosition(moldIndex));
+  return CONFIG.WORK_POSITIONS.includes(getVisualPos(moldIndex));
 }
 
 function buildMoldElements() {
   el.moldLayer.innerHTML = "";
-  const cx = 188;
-  const cy = 188;
+  const rPct = 36.5; // radius as % of wheel
   for (let i = 0; i < CONFIG.SLOTS; i++) {
-    const angleRad = ((i * 30) - 90) * (Math.PI / 180);
-    const x = cx + Math.cos(angleRad) * CONFIG.WHEEL_RADIUS;
-    const y = cy + Math.sin(angleRad) * CONFIG.WHEEL_RADIUS;
-
+    const rad = ((i * 30) - 90) * (Math.PI / 180);
+    const leftPct = 50 + Math.cos(rad) * rPct;
+    const topPct = 50 + Math.sin(rad) * rPct;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mold-slot";
-    btn.dataset.index = String(i);
-    btn.style.left = `${x}px`;
-    btn.style.top = `${y}px`;
+    btn.style.left = `${leftPct}%`;
+    btn.style.top = `${topPct}%`;
     btn.addEventListener("click", () => handleMoldClick(i));
     el.moldLayer.appendChild(btn);
   }
@@ -190,13 +188,28 @@ function rotateWheel(delta) {
   renderGrill();
 }
 
-// -------------------- Gameplay Actions --------------------
+// -------------------- Actions --------------------
+function selectFlavor(key) {
+  state.selectedFlavor = key;
+  renderTubs();
+}
+
+function startRefill(key) {
+  if (!state.running) return;
+  const tub = state.tubs[key];
+  if (tub.refillLeft > 0) return;
+  tub.refillLeft = CONFIG.REFILL_SEC;
+  sfx.refill();
+  setToast(`${FLAVORS[key].label} 리필 시작! (10초 동안 사용 불가)`);
+  renderTubs();
+}
+
 function handleMoldClick(index) {
   if (!state.running) return;
   const mold = state.molds[index];
   if (!isInWorkZone(index)) {
     sfx.error();
-    setToast("아래 주황색 작업 구역으로 철판을 돌린 뒤 클릭하세요!");
+    setToast("철판을 돌려 주황색 작업 구역으로 가져온 뒤 클릭하세요!");
     return;
   }
 
@@ -204,260 +217,253 @@ function handleMoldClick(index) {
     case "closed_empty":
       mold.status = "open_empty";
       sfx.open();
-      setToast("뚜껑을 열었어요! 오른쪽 [속채움] 버튼으로 반죽+팥을 넣으세요.");
+      setToast("열림! 오른쪽 [속채움] 버튼(Space)으로 선택한 반죽을 넣어주세요.");
       break;
-
     case "open_empty":
       mold.status = "closed_empty";
       sfx.close();
-      setToast("빈 구를 닫았습니다.");
+      setToast("빈 틀을 닫았습니다.");
       break;
-
     case "open_filled":
-      mold.status = "cooking_side1";
+      mold.status = "cooking";
       mold.progress = 0;
       mold.grace = 0;
       mold.dinged = false;
       sfx.close();
-      setToast("앞면을 굽기 시작! 게이지가 차면 돌려서 뒤집어주세요.");
+      setToast(`${FLAVORS[mold.flavor].short} 붕어빵 굽는 중! (뒤집기 없이 한 번에 완성)`);
       break;
-
-    case "cooking_side1":
-    case "cooking_side2":
+    case "cooking":
       sfx.error();
-      setToast("아직 굽는 중이에요! 게이지가 꽉 찰 때까지 기다려주세요.");
+      setToast("굽는 중입니다! 게이지가 다 찰 때까지 기다려주세요.");
       break;
-
-    case "ready_flip":
-      mold.status = "cooking_side2";
-      mold.progress = 0;
-      mold.grace = 0;
-      mold.dinged = false;
-      sfx.flip();
-      setToast("착! 앞뒤를 뒤집었어요. 뒷면도 맛있게 익는 중!");
-      break;
-
     case "ready_open":
       mold.status = "open_done";
       sfx.open();
-      setToast("노릇노릇 완성! 한 번 더 누르면 완성 받침으로 올려요!");
+      setToast("완성! 한 번 더 누르면 완성 받침으로 올려요!");
       break;
-
     case "open_done":
       if (state.rack.length >= CONFIG.RACK_MAX) {
         sfx.error();
-        setToast("완성 받침이 가득 찼어요! 먼저 붕어빵을 팔아주세요.");
+        setToast("완성 받침이 가득 찼어요! 먼저 판매해주세요.");
         return;
       }
-      state.rack.push({ id: Date.now() + Math.random(), age: 0 });
+      state.rack.push({ id: Date.now() + Math.random(), flavor: mold.flavor, age: 0 });
       mold.status = "closed_empty";
-      mold.progress = 0;
-      mold.grace = 0;
-      sfx.flip();
-      setToast("완성 받침에 올렸어요! 20초 안에 팔아야 따뜻해요.");
-      renderRack();
-      break;
-
-    case "burnt":
-      mold.status = "closed_empty";
+      mold.flavor = null;
       mold.progress = 0;
       mold.grace = 0;
       sfx.close();
-      setToast("탄 붕어빵을 치웠어요. 다시 구워봅시다!");
+      setToast("완성 받침에 올렸어요! 20초 안에 판매하세요.");
+      renderRack();
+      break;
+    case "burnt":
+      mold.status = "closed_empty";
+      mold.flavor = null;
+      mold.progress = 0;
+      mold.grace = 0;
+      sfx.close();
+      setToast("탄 붕어빵을 치웠습니다.");
       break;
   }
-
   renderGrill();
 }
 
 function handleFill() {
   if (!state.running) return;
-  if (state.refillTarget) {
+  const fl = state.selectedFlavor;
+  const tub = state.tubs[fl];
+  if (tub.refillLeft > 0) {
     sfx.error();
-    setToast(`리필 중에는 반죽과 팥을 쓸 수 없어요! (${Math.ceil(state.refillLeft)}초 남음)`);
+    setToast(`${FLAVORS[fl].label} 리필 중 (${Math.ceil(tub.refillLeft)}s)! 다른 맛을 쓰세요.`);
     return;
   }
-
-  const targets = state.molds.filter(
-    (m) => m.status === "open_empty" && isInWorkZone(m.index)
-  );
-  if (targets.length === 0) {
+  const openSlots = state.molds.filter((m) => m.status === "open_empty" && isInWorkZone(m.index));
+  if (openSlots.length === 0) {
     sfx.error();
-    setToast("작업 구역에서 먼저 빈 철판 구를 클릭해 열어주세요!");
+    setToast("먼저 작업 구역의 빈 틀을 클릭해 열어주세요!");
     return;
   }
-
-  let filledAny = 0;
-  for (const m of targets) {
-    if (state.batter <= 0 || state.redbean <= 0) {
+  let filled = 0;
+  for (const m of openSlots) {
+    if (tub.count <= 0) {
       sfx.error();
-      setToast(
-        state.batter <= 0
-          ? "반죽이 바닥났어요! 반죽통을 눌러 리필하세요 (10초)."
-          : "팥이 바닥났어요! 팥통을 눌러 리필하세요 (10초)."
-      );
+      setToast(`${FLAVORS[fl].label} 소진! [리필]을 눌러 채워주세요.`);
       break;
     }
-    state.batter -= 1;
-    state.redbean -= 1;
+    tub.count -= 1;
+    m.flavor = fl;
     m.status = "open_filled";
-    filledAny += 1;
+    filled += 1;
   }
-
-  if (filledAny > 0) {
+  if (filled > 0) {
     sfx.fill();
-    setToast(`반죽+팥 ${filledAny}구 속채움 완료! 구를 클릭해 닫아주세요.`);
+    setToast(`${FLAVORS[fl].short} 반죽 ${filled}구 채움! 틀을 클릭해 닫아주세요.`);
   }
   renderTubs();
   renderGrill();
 }
 
-function startRefill(target) {
+function tryServeRackItem(itemId = null) {
   if (!state.running) return;
-  if (state.refillTarget) {
+  if (state.customers.length === 0) {
     sfx.error();
-    setToast("이미 리필 중이에요! 잠시만 기다려주세요.");
+    setToast("기다리는 손님이 아직 없어요!");
     return;
   }
-  state.refillTarget = target;
-  state.refillLeft = CONFIG.REFILL_LOCK_SEC;
-  sfx.refillStart();
-  setToast(
-    `${target === "batter" ? "반죽통" : "팥통"} 리필 시작! 10초 동안 반죽과 팥을 사용할 수 없어요.`
-  );
-  renderTubs();
-}
+  const front = state.customers[0];
 
-function sellRackItem(id) {
-  if (!state.running) return;
-  const idx = state.rack.findIndex((item) => item.id === id);
-  if (idx === -1) return;
-  const [item] = state.rack.splice(idx, 1);
+  let rackIdx = -1;
+  let orderIdx = -1;
+
+  if (itemId !== null) {
+    rackIdx = state.rack.findIndex((it) => it.id === itemId);
+    if (rackIdx !== -1) {
+      const targetFlavor = state.rack[rackIdx].flavor;
+      orderIdx = front.items.findIndex((o) => !o.done && o.flavor === targetFlavor);
+    }
+  } else {
+    // Auto-pick best matching warm item for front customer
+    const needed = front.items.filter((o) => !o.done).map((o) => o.flavor);
+    const matching = state.rack
+      .map((it, idx) => ({ it, idx }))
+      .filter(({ it }) => needed.includes(it.flavor))
+      .sort((a, b) => {
+        const aCold = a.it.age >= CONFIG.COOL_SEC ? 1 : 0;
+        const bCold = b.it.age >= CONFIG.COOL_SEC ? 1 : 0;
+        if (aCold !== bCold) return aCold - bCold;
+        return b.it.age - a.it.age;
+      });
+    if (matching.length > 0) {
+      rackIdx = matching[0].idx;
+      const fl = state.rack[rackIdx].flavor;
+      orderIdx = front.items.findIndex((o) => !o.done && o.flavor === fl);
+    }
+  }
+
+  if (rackIdx === -1 || orderIdx === -1) {
+    sfx.error();
+    const needText = front.items.filter((o) => !o.done).map((o) => FLAVORS[o.flavor].short).join(", ");
+    setToast(`맨 앞 손님 주문(${needText})과 맞는 붕어빵이 받침에 없어요!`);
+    return;
+  }
+
+  const [item] = state.rack.splice(rackIdx, 1);
+  front.items[orderIdx].done = true;
   const isCold = item.age >= CONFIG.COOL_SEC;
 
   if (isCold) {
     state.revenue += CONFIG.PRICE_COLD;
     state.sadCount += 1;
-    sfx.coldSale();
-    showCustomerReaction(false, "식어서 아쉬워요... ㅠㅠ (+500원)");
-    setToast("식은 붕어빵이 팔렸어요. 손님이 울상을 지으며 돌아갑니다...");
+    sfx.serveCold();
+    setToast(`식은 ${FLAVORS[item.flavor].short} 전달... 손님이 울상을 짓습니다 (+500원)`);
   } else {
     state.revenue += CONFIG.PRICE_HOT;
+    sfx.serveHot();
+    setToast(`따뜻한 ${FLAVORS[item.flavor].short} 전달! (+1,000원)`);
+  }
+
+  // Check if front customer order is complete
+  if (front.items.every((o) => o.done)) {
+    state.customers.shift();
     state.happyCount += 1;
-    sfx.hotSale();
-    showCustomerReaction(true, "바삭하고 따뜻해요! 최고! (+1,000원)");
-    setToast("따뜻한 붕어빵 판매 완료! +1,000원");
+    state.revenue += CONFIG.TIP_BONUS;
+    setToast(`주문 완료! 보너스 +${CONFIG.TIP_BONUS}원 🎉`);
+    if (state.customers.length === 0) state.customers.push(createRandomCustomer());
   }
 
   renderHud();
+  renderCustomers();
   renderRack();
-}
-
-function sellBestRackItem() {
-  if (state.rack.length === 0) {
-    sfx.error();
-    setToast("판매할 완성 붕어빵이 아직 없어요!");
-    return;
-  }
-  // 가장 오래된 따뜻한 붕어빵부터 판매, 없으면 첫 번째
-  const hotItems = state.rack.filter((it) => it.age < CONFIG.COOL_SEC);
-  const target = hotItems.length > 0
-    ? hotItems.sort((a, b) => b.age - a.age)[0]
-    : state.rack[0];
-  sellRackItem(target.id);
-}
-
-function showCustomerReaction(isHappy, msg) {
-  state.customerReactTimer = 2.6;
-  el.customerCard.classList.remove("react-happy", "react-sad");
-  void el.customerCard.offsetWidth;
-  el.customerCard.classList.add(isHappy ? "react-happy" : "react-sad");
-  el.customerAvatar.className = `customer-avatar sprite-icon ${
-    isHappy ? "icon-happy-lg" : "icon-sad-lg"
-  }`;
-  el.customerMsg.textContent = msg;
-  el.customerDemand.textContent = isHappy ? "만족!" : "울상...";
 }
 
 // -------------------- Rendering --------------------
 function renderHud() {
-  const pct = Math.max(0, (state.timeLeft / CONFIG.SHIFT_SECONDS) * 100);
-  el.timerFill.style.width = `${pct}%`;
-  el.timerText.textContent = `${Math.ceil(state.timeLeft)}s`;
+  const mm = Math.floor(state.timeLeft / 60);
+  const ss = String(Math.floor(state.timeLeft % 60)).padStart(2, "0");
+  el.timerText.textContent = `${mm}:${ss}`;
+  el.timerFill.style.width = `${Math.max(0, (state.timeLeft / CONFIG.SHIFT_SECONDS) * 100)}%`;
   el.revenueText.textContent = `${state.revenue.toLocaleString("ko-KR")}원`;
   el.happyCount.textContent = String(state.happyCount);
   el.sadCount.textContent = String(state.sadCount);
+
+  if (state.customers.length === 0) {
+    el.activeOrderBadges.innerHTML = `<span class="muted">손님 대기중</span>`;
+  } else {
+    const front = state.customers[0];
+    el.activeOrderBadges.innerHTML = front.items
+      .map((o) => `<span class="order-pill ${o.flavor} ${o.done ? "done" : ""}">${FLAVORS[o.flavor].short}</span>`)
+      .join("");
+  }
+}
+
+function renderCustomers() {
+  el.customerQueue.innerHTML = "";
+  state.customers.forEach((c, idx) => {
+    const pct = Math.max(0, (c.patience / c.patienceMax) * 100);
+    const card = document.createElement("div");
+    card.className = `cust-card ${idx === 0 ? "front" : ""} ${pct < 28 ? "urgent" : ""}`;
+    const orderHtml = c.items
+      .map((o) => `<span class="order-pill ${o.flavor} ${o.done ? "done" : ""}">${FLAVORS[o.flavor].short}</span>`)
+      .join("");
+    card.innerHTML = `
+      <div class="cust-top">
+        <span class="cust-face">${c.face}</span>
+        <span class="cust-qty">${c.items.length}개</span>
+      </div>
+      <div class="cust-order-mini">${orderHtml}</div>
+      <div class="cust-patience">
+        <div class="cust-patience-fill" style="width:${pct}%"></div>
+      </div>
+    `;
+    el.customerQueue.appendChild(card);
+  });
 }
 
 function renderGrill() {
   const deg = state.rotationStep * 30;
   el.grillWheel.style.transform = `rotate(${deg}deg)`;
-
-  const normStep = ((state.rotationStep % 12) + 12) % 12;
-  el.rotLabel.textContent = `${normStep === 0 ? 12 : normStep}시 기준`;
+  const norm = ((state.rotationStep % 12) + 12) % 12;
+  el.rotLabel.textContent = `${norm === 0 ? 12 : norm}시 기준`;
 
   const children = el.moldLayer.children;
   for (let i = 0; i < CONFIG.SLOTS; i++) {
-    const mold = state.molds[i];
+    const m = state.molds[i];
     const node = children[i];
     const inZone = isInWorkZone(i);
-
-    node.className = `mold-slot ${mold.status} ${inZone ? "in-zone" : ""}`;
-    // Counter-rotate slot content so labels & progress stay upright
+    node.className = `mold-slot ${m.status} ${inZone ? "in-zone" : ""}`;
     node.style.transform = `rotate(${-deg}deg)`;
 
-    let icon = "●";
+    let emoji = "⚪";
     let tag = inZone ? "열기" : "";
     let showBar = false;
     let barPct = 0;
 
-    switch (mold.status) {
-      case "closed_empty":
-        icon = "⚪";
-        tag = inZone ? "열기" : "닫힘";
-        break;
-      case "open_empty":
-        icon = "🕳️";
-        tag = inZone ? "속채움" : "열림";
-        break;
-      case "open_filled":
-        icon = "🐟";
-        tag = inZone ? "닫기" : "속채움";
-        break;
-      case "cooking_side1":
-        icon = "🐟";
-        tag = "앞면";
-        showBar = true;
-        barPct = Math.min(100, (mold.progress / CONFIG.COOK_SIDE1_SEC) * 100);
-        break;
-      case "ready_flip":
-        icon = "🔄";
-        tag = "뒤집기!";
-        break;
-      case "cooking_side2":
-        icon = "🐟";
-        tag = "뒷면";
-        showBar = true;
-        barPct = Math.min(100, (mold.progress / CONFIG.COOK_SIDE2_SEC) * 100);
-        break;
-      case "ready_open":
-        icon = "✨";
-        tag = "열기!";
-        break;
-      case "open_done":
-        icon = "🐠";
-        tag = "받침↑";
-        break;
-      case "burnt":
-        icon = "💨";
-        tag = "탐!";
-        break;
+    if (m.status === "open_empty") {
+      emoji = "🕳️";
+      tag = inZone ? "속채움" : "열림";
+    } else if (m.status === "open_filled") {
+      emoji = FLAVORS[m.flavor].emoji;
+      tag = inZone ? "닫기" : FLAVORS[m.flavor].short;
+    } else if (m.status === "cooking") {
+      emoji = FLAVORS[m.flavor].emoji;
+      tag = FLAVORS[m.flavor].short;
+      showBar = true;
+      barPct = Math.min(100, (m.progress / CONFIG.COOK_SEC) * 100);
+    } else if (m.status === "ready_open") {
+      emoji = "✨";
+      tag = `${FLAVORS[m.flavor].short} 열기!`;
+    } else if (m.status === "open_done") {
+      emoji = "🐟";
+      tag = `${FLAVORS[m.flavor].short} 받침↑`;
+    } else if (m.status === "burnt") {
+      emoji = "💨";
+      tag = "탐!";
     }
 
     node.innerHTML = `
-      <span class="mold-icon">${icon}</span>
+      <span class="mold-emoji">${emoji}</span>
       <span class="mold-tag">${tag}</span>
-      ${showBar ? `<span class="mold-progress"><span class="mold-progress-fill" style="width:${barPct}%"></span></span>` : ""}
+      ${showBar ? `<span class="mold-bar"><span class="mold-bar-fill" style="width:${barPct}%"></span></span>` : ""}
     `;
   }
 }
@@ -465,60 +471,52 @@ function renderGrill() {
 function renderRack() {
   el.rackGrid.innerHTML = "";
   el.rackCount.textContent = `${state.rack.length} / ${CONFIG.RACK_MAX}`;
-
   for (const item of state.rack) {
     const isCold = item.age >= CONFIG.COOL_SEC;
     const warmPct = Math.max(0, 100 - (item.age / CONFIG.COOL_SEC) * 100);
-    const remainSec = Math.max(0, Math.ceil(CONFIG.COOL_SEC - item.age));
-
+    const remain = Math.max(0, Math.ceil(CONFIG.COOL_SEC - item.age));
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `rack-item ${isCold ? "cold" : ""}`;
-    btn.title = isCold ? "식음 - 클릭해 판매 (울상)" : "따뜻함 - 클릭해 판매";
     btn.innerHTML = `
-      <span class="rack-badge">${isCold ? "식음" : `${remainSec}s`}</span>
-      <span class="sprite-icon rack-fish-icon ${isCold ? "icon-fish-cold" : "icon-fish-hot"}"></span>
-      <span class="rack-cool-bar">
-        <span class="rack-cool-fill" style="width:${isCold ? 100 : warmPct}%"></span>
-      </span>
+      <span class="sec-badge">${isCold ? "식음" : `${remain}s`}</span>
+      <span style="font-size:18px;line-height:1;">${isCold ? "🥶" : "🐟"}</span>
+      <span class="fl-tag ${item.flavor}">${FLAVORS[item.flavor].short}</span>
+      <span class="age-bar"><span class="age-fill" style="width:${isCold ? 100 : warmPct}%"></span></span>
     `;
-    btn.addEventListener("click", () => sellRackItem(item.id));
+    btn.addEventListener("click", () => tryServeRackItem(item.id));
     el.rackGrid.appendChild(btn);
   }
 }
 
 function renderTubs() {
-  el.batterCount.textContent = `${state.batter} / ${CONFIG.BATTER_MAX}`;
-  el.redbeanCount.textContent = `${state.redbean} / ${CONFIG.REDBEAN_MAX}`;
-  el.batterBar.style.width = `${(state.batter / CONFIG.BATTER_MAX) * 100}%`;
-  el.redbeanBar.style.width = `${(state.redbean / CONFIG.REDBEAN_MAX) * 100}%`;
-
-  el.btnBatterTub.classList.toggle("empty", state.batter === 0 && !state.refillTarget);
-  el.btnRedbeanTub.classList.toggle("empty", state.redbean === 0 && !state.refillTarget);
-
-  const locked = Boolean(state.refillTarget);
+  for (const key of FLAVOR_KEYS) {
+    const tub = state.tubs[key];
+    const card = document.getElementById(`tub-${key}`);
+    const cnt = document.getElementById(`cnt-${key}`);
+    const bar = document.getElementById(`bar-${key}`);
+    const ov = document.getElementById(`ov-${key}`);
+    card.classList.toggle("selected", state.selectedFlavor === key);
+    card.classList.toggle("empty", tub.count === 0 && tub.refillLeft <= 0);
+    cnt.textContent = `${tub.count}/${FLAVORS[key].max}`;
+    bar.style.width = `${(tub.count / FLAVORS[key].max) * 100}%`;
+    ov.classList.toggle("hidden", tub.refillLeft <= 0);
+    if (tub.refillLeft > 0) ov.textContent = `${Math.ceil(tub.refillLeft)}s`;
+  }
+  const sel = state.selectedFlavor;
+  const locked = state.tubs[sel].refillLeft > 0;
   el.btnFill.disabled = locked;
-  el.refillLockBadge.classList.toggle("hidden", !locked);
-  if (locked) {
-    el.refillLockBadge.textContent = `리필중 (${Math.ceil(state.refillLeft)}s)`;
-  }
-
-  el.batterOverlay.classList.toggle("hidden", state.refillTarget !== "batter");
-  el.redbeanOverlay.classList.toggle("hidden", state.refillTarget !== "redbean");
-  if (state.refillTarget === "batter") {
-    el.batterOverlay.textContent = `${Math.ceil(state.refillLeft)}s`;
-  } else if (state.refillTarget === "redbean") {
-    el.redbeanOverlay.textContent = `${Math.ceil(state.refillLeft)}s`;
-  }
+  el.fillFlavorLabel.textContent = locked
+    ? `${FLAVORS[sel].label} 리필중...`
+    : `선택: ${FLAVORS[sel].label} (Space)`;
 }
 
-// -------------------- Main Game Loop --------------------
+// -------------------- Main Loop --------------------
 function tick(now) {
   if (!state.running) return;
   const dt = Math.min(0.1, (now - state.lastTick) / 1000);
   state.lastTick = now;
 
-  // Shift countdown
   state.timeLeft -= dt;
   if (state.timeLeft <= 0) {
     state.timeLeft = 0;
@@ -526,47 +524,54 @@ function tick(now) {
     return;
   }
 
-  // Update refill timer
-  if (state.refillTarget) {
-    state.refillLeft -= dt;
-    if (state.refillLeft <= 0) {
-      const doneTarget = state.refillTarget;
-      state.refillTarget = null;
-      state.refillLeft = 0;
-      if (doneTarget === "batter") state.batter = CONFIG.BATTER_MAX;
-      if (doneTarget === "redbean") state.redbean = CONFIG.REDBEAN_MAX;
-      sfx.refillDone();
-      setToast(`${doneTarget === "batter" ? "반죽통" : "팥통"} 리필 완료! 다시 속채움 가능!`);
+  // Spawn customers
+  state.spawnTimer -= dt;
+  if (state.spawnTimer <= 0) {
+    state.spawnTimer = CONFIG.SPAWN_INTERVAL;
+    if (state.customers.length < CONFIG.MAX_CUSTOMERS) {
+      state.customers.push(createRandomCustomer());
     }
-    renderTubs();
   }
 
-  // Update molds
-  for (const mold of state.molds) {
-    if (mold.status === "cooking_side1") {
-      mold.progress += dt;
-      if (mold.progress >= CONFIG.COOK_SIDE1_SEC) {
-        mold.status = "ready_flip";
-        mold.grace = 0;
-        if (!mold.dinged) {
-          mold.dinged = true;
-          sfx.ding();
-        }
+  // Update customer patience
+  for (let i = state.customers.length - 1; i >= 0; i--) {
+    const c = state.customers[i];
+    c.patience -= dt * (i === 0 ? 1 : 0.65);
+    if (c.patience <= 0) {
+      state.customers.splice(i, 1);
+      state.sadCount += 1;
+      sfx.leave();
+      setToast("손님이 기다리다 지쳐 떠났어요... 😢");
+    }
+  }
+
+  // Update tub refills
+  for (const key of FLAVOR_KEYS) {
+    const tub = state.tubs[key];
+    if (tub.refillLeft > 0) {
+      tub.refillLeft -= dt;
+      if (tub.refillLeft <= 0) {
+        tub.refillLeft = 0;
+        tub.count = FLAVORS[key].max;
+        sfx.refillDone();
+        setToast(`${FLAVORS[key].label} 리필 완료!`);
       }
-    } else if (mold.status === "cooking_side2") {
-      mold.progress += dt;
-      if (mold.progress >= CONFIG.COOK_SIDE2_SEC) {
-        mold.status = "ready_open";
-        mold.grace = 0;
-        if (!mold.dinged) {
-          mold.dinged = true;
-          sfx.ding();
-        }
+    }
+  }
+
+  // Update molds (single continuous cooking gauge - NO flip!)
+  for (const m of state.molds) {
+    if (m.status === "cooking") {
+      m.progress += dt;
+      if (m.progress >= CONFIG.COOK_SEC) {
+        m.status = "ready_open";
+        m.grace = 0;
+        if (!m.dinged) { m.dinged = true; sfx.ding(); }
       }
-    } else if (mold.status === "ready_flip" || mold.status === "ready_open") {
-      mold.grace += dt;
-      if (mold.grace >= CONFIG.GRACE_BURN_SEC) {
-        mold.status = "burnt";
+    } else if (m.status === "ready_open") {
+      m.grace += dt;
+      if (m.grace >= CONFIG.BURN_GRACE_SEC) {
+        m.status = "burnt";
         state.burntCount += 1;
         sfx.burn();
         setToast("앗! 붕어빵이 타버렸어요! 작업 구역으로 돌려 치워주세요.");
@@ -574,25 +579,14 @@ function tick(now) {
     }
   }
 
-  // Update cooling rack items
-  for (const item of state.rack) {
-    item.age += dt;
-  }
-
-  // Reset customer prompt after reaction
-  if (state.customerReactTimer > 0) {
-    state.customerReactTimer -= dt;
-    if (state.customerReactTimer <= 0) {
-      el.customerCard.classList.remove("react-happy", "react-sad");
-      el.customerAvatar.className = "customer-avatar sprite-icon icon-happy-lg";
-      el.customerMsg.textContent = "따뜻한 붕어빵 주세요!";
-      el.customerDemand.textContent = "대기중";
-    }
-  }
+  // Update rack cooling
+  for (const item of state.rack) item.age += dt;
 
   renderHud();
+  renderCustomers();
   renderGrill();
   renderRack();
+  renderTubs();
 
   state.rafId = requestAnimationFrame(tick);
 }
@@ -606,21 +600,21 @@ function startGame() {
   state.happyCount = 0;
   state.sadCount = 0;
   state.burntCount = 0;
-  state.batter = CONFIG.BATTER_MAX;
-  state.redbean = CONFIG.REDBEAN_MAX;
-  state.refillTarget = null;
-  state.refillLeft = 0;
+  state.selectedFlavor = "redbean";
+  for (const key of FLAVOR_KEYS) state.tubs[key] = { count: FLAVORS[key].max, refillLeft: 0 };
   state.molds = createEmptyMolds();
   state.rack = [];
-  state.customerReactTimer = 0;
+  state.customers = [createRandomCustomer(), createRandomCustomer()];
+  state.spawnTimer = CONFIG.SPAWN_INTERVAL;
 
   el.howtoModal.classList.add("hidden");
   el.resultModal.classList.add("hidden");
   el.titleScreen.classList.remove("active");
   el.gameScreen.classList.add("active");
 
-  setToast("아래 주황색 작업 구역의 철판 구를 눌러 열어보세요!");
+  setToast("작업 구역의 철판 틀을 눌러 열고, 팥/피자/슈를 골라 속채움하세요!");
   renderHud();
+  renderCustomers();
   renderGrill();
   renderRack();
   renderTubs();
@@ -634,14 +628,14 @@ function endGame() {
   state.running = false;
   if (state.rafId) cancelAnimationFrame(state.rafId);
   el.resRevenue.textContent = `${state.revenue.toLocaleString("ko-KR")}원`;
-  el.resHappy.textContent = `${state.happyCount}마리`;
-  el.resSad.textContent = `${state.sadCount}마리`;
+  el.resHappy.textContent = `${state.happyCount}명`;
+  el.resSad.textContent = `${state.sadCount}건`;
   el.resBurnt.textContent = `${state.burntCount}마리`;
   el.resultModal.classList.remove("hidden");
   renderHud();
 }
 
-// -------------------- Event Binding --------------------
+// -------------------- Events --------------------
 el.btnStart.addEventListener("click", startGame);
 el.btnHowto.addEventListener("click", () => el.howtoModal.classList.remove("hidden"));
 el.btnCloseHowto.addEventListener("click", () => el.howtoModal.classList.add("hidden"));
@@ -656,23 +650,23 @@ el.btnToTitle.addEventListener("click", () => {
 el.btnRotCcw.addEventListener("click", () => rotateWheel(-1));
 el.btnRotCw.addEventListener("click", () => rotateWheel(1));
 el.btnFill.addEventListener("click", handleFill);
-el.btnBatterTub.addEventListener("click", () => startRefill("batter"));
-el.btnRedbeanTub.addEventListener("click", () => startRefill("redbean"));
-el.btnSellBest.addEventListener("click", sellBestRackItem);
+el.btnSell.addEventListener("click", () => tryServeRackItem(null));
+
+document.querySelectorAll("[data-select]").forEach((btn) => {
+  btn.addEventListener("click", () => selectFlavor(btn.dataset.select));
+});
+document.querySelectorAll("[data-refill]").forEach((btn) => {
+  btn.addEventListener("click", () => startRefill(btn.dataset.refill));
+});
 
 window.addEventListener("keydown", (e) => {
   if (!state.running) return;
-  if (e.key === "ArrowLeft") {
-    e.preventDefault();
-    rotateWheel(-1);
-  } else if (e.key === "ArrowRight") {
-    e.preventDefault();
-    rotateWheel(1);
-  } else if (e.code === "Space") {
-    e.preventDefault();
-    handleFill();
-  }
+  if (e.key === "ArrowLeft") { e.preventDefault(); rotateWheel(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); rotateWheel(1); }
+  else if (e.code === "Space") { e.preventDefault(); handleFill(); }
+  else if (e.key === "1") selectFlavor("redbean");
+  else if (e.key === "2") selectFlavor("pizza");
+  else if (e.key === "3") selectFlavor("custard");
 });
 
-// Initialize
 buildMoldElements();
